@@ -107,26 +107,162 @@ export type ScreenshotDeviceMode = 'desktop' | 'mobile'
  */
 export type ScreenshotColorScheme = 'light' | 'dark'
 
-/** A `wait` action: pause for `ms` milliseconds before the next step. */
-export interface ScreenshotWaitAction {
+/** Fields every action takes. */
+interface ScrapeActionBase {
+  /**
+   * When `true`, a failure of this action does not stop the list: it is
+   * reported as `skipped` and the next action runs. A page that moves on to
+   * another page during the action still stops the list. Defaults to `false`.
+   */
+  optional?: boolean
+}
+
+/** Wait for a set time. */
+export interface ScrapeWaitAction extends ScrapeActionBase {
   type: 'wait'
-  /** Milliseconds to wait. Must be a non-negative integer. */
+  /** Milliseconds to wait, from 0 to 60 000. */
   ms: number
 }
 
-/** A `scroll` action: scroll the page by `pixels` (positive = down). */
-export interface ScreenshotScrollAction {
+/** Scroll by a number of pixels. */
+export interface ScrapeScrollByAction extends ScrapeActionBase {
   type: 'scroll'
-  /** Pixels to scroll. Positive scrolls down, negative scrolls up. */
+  /** Pixels to scroll down. Negative scrolls up. */
   pixels: number
+  to?: never
+  /**
+   * How long the scroll takes, in milliseconds, up to 60 000. A slow scroll
+   * gives images further down the page time to load on the way; 0 jumps at
+   * once. Without it, the page scrolls at a steady pace, taking up to 5 s.
+   */
+  duration_ms?: number
+}
+
+/** Scroll to an edge of the page or to an element. */
+export interface ScrapeScrollToAction extends ScrapeActionBase {
+  type: 'scroll'
+  /**
+   * `top`, `bottom`, `left` or `right` of the page, or a CSS selector, which
+   * brings the first match to the middle of the window. It waits up to 5 s for
+   * the element.
+   */
+  to: 'top' | 'bottom' | 'left' | 'right' | (string & {})
+  pixels?: never
+  /** How long the scroll takes, in milliseconds. See {@link ScrapeScrollByAction.duration_ms}. */
+  duration_ms?: number
+}
+
+/** Scroll the page: by `pixels`, or `to` a place. Use one of the two, not both. */
+export type ScrapeScrollAction = ScrapeScrollByAction | ScrapeScrollToAction
+
+/** Wait for an element to appear. */
+export interface ScrapeWaitForAction extends ScrapeActionBase {
+  type: 'wait_for'
+  /**
+   * CSS selector. The action waits until the first match is on the page and
+   * visible, for up to 10 s; after that it fails.
+   */
+  selector: string
 }
 
 /**
- * Actions performed before the screenshot is taken. The server caps the total
- * wait time (~20 s) and total absolute scroll distance (~50 000 px) across
- * the array; at most 5 actions are accepted.
+ * Move the mouse over an element, or to a point in the window. Desktop only:
+ * on a mobile device it is always `skipped`.
  */
-export type ScreenshotBeforeAction = ScreenshotWaitAction | ScreenshotScrollAction
+export type ScrapeHoverAction = ScrapeActionBase & { type: 'hover' } & (
+    | {
+        /** CSS selector: the mouse goes to the first match, brought into view first. */
+        selector: string
+        x?: never
+        y?: never
+      }
+    | {
+        selector?: never
+        /** Pixels from the left edge of the window, 0 to 10 000. */
+        x: number
+        /** Pixels from the top edge of the window, 0 to 10 000. */
+        y: number
+      }
+  )
+
+/** Click an element (a tap on a mobile device). */
+export interface ScrapeClickAction extends ScrapeActionBase {
+  type: 'click'
+  /**
+   * CSS selector: the first match on the page itself (not inside a frame or a
+   * shadow root), brought into view first.
+   */
+  selector: string
+}
+
+/**
+ * Type text into a field, such as a search box. To send the form, `click` its
+ * button next.
+ */
+export interface ScrapeTypeAction extends ScrapeActionBase {
+  type: 'type'
+  /**
+   * CSS selector of a field you can type into: the first match on the page
+   * itself (not inside a frame or a shadow root).
+   */
+  selector: string
+  /**
+   * The text, 1 to 200 characters, with no line breaks or tabs. Typing takes
+   * up to 90 ms a character, and that time counts toward the list's 60 s.
+   */
+  text: string
+  /** When `true`, the field is emptied first. Defaults to `false`. */
+  clear?: boolean
+}
+
+/**
+ * Pick an option in a `<select>` dropdown, by `value` or by `label`. A dropdown
+ * the page builds from other elements takes two `click`s instead.
+ */
+export type ScrapeSelectAction = ScrapeActionBase & {
+  type: 'select'
+  /**
+   * CSS selector of the `<select>`: the first match on the page itself (not
+   * inside a frame or a shadow root).
+   */
+  selector: string
+} & (
+    | {
+        /** The option's value. */
+        value: string
+        label?: never
+      }
+    | {
+        value?: never
+        /** The option's text as the page shows it (spaces at either end do not count). */
+        label: string
+      }
+  )
+
+/**
+ * One thing to do on the page before it is read. The list runs in order, up
+ * to 12 actions and 60 s in total. See https://crawlbrulee.com/docs/scrape/actions.
+ */
+export type ScrapeAction =
+  | ScrapeWaitAction
+  | ScrapeScrollAction
+  | ScrapeWaitForAction
+  | ScrapeHoverAction
+  | ScrapeClickAction
+  | ScrapeTypeAction
+  | ScrapeSelectAction
+
+/** The `type` of a {@link ScrapeAction}. */
+export type ScrapeActionType = ScrapeAction['type']
+
+/** @deprecated Use {@link ScrapeWaitAction}. */
+export type ScreenshotWaitAction = ScrapeWaitAction
+
+/** @deprecated Use {@link ScrapeScrollAction}. */
+export type ScreenshotScrollAction = ScrapeScrollAction
+
+/** @deprecated Use {@link ScrapeAction}. */
+export type ScreenshotBeforeAction = ScrapeAction
 
 /**
  * Action performed after the screenshot is taken. Currently only `slice` is
@@ -169,8 +305,12 @@ export interface ScreenshotRequest {
    * dark theme too. No extra credits.
    */
   color_scheme?: ScreenshotColorScheme
-  /** Pre-capture actions (waits and scrolls). Maximum 5 entries. */
-  actions_before?: ScreenshotBeforeAction[]
+  /**
+   * @deprecated Use the top-level {@link ScrapeRequest.actions}, which takes
+   * the same list and runs it at the same time. Sending a non-empty list in
+   * both is a `400`. This field will be removed on 2027-02-01.
+   */
+  actions_before?: ScrapeAction[]
   /** Post-capture actions (e.g. slice into tiles). Maximum 1 entry. */
   actions_after?: ScreenshotAfterAction[]
 }

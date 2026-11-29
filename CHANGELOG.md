@@ -4,6 +4,35 @@ all notable changes to `@crawlbrulee/sdk` are documented here.
 
 this project follows [Semantic Versioning](https://semver.org). while on `0.x`, minor versions may include breaking changes.
 
+## unreleased
+
+### added
+
+- **`actions`** on `scrape` and `scrapeAsync`: things to do on the page, in order, before it is read. new request
+  type `ScrapeAction`, one of `wait`, `scroll` (by `pixels` or `to` an edge or an element, with `duration_ms`),
+  `wait_for`, `hover` (an element or an `x`/`y` point), `click`, `type` (text into a field, with `clear`) and
+  `select` (an option of a dropdown, by `value` or `label`). every action takes `optional`. the types reject the
+  combinations the api refuses, such as `pixels` and `to` together. up to 12 actions and 60 s for the whole list;
+  a list that does something runs in a browser and skips the cache. no extra credits.
+- **`ScrapeResponse.actions`**: what happened to each action, as `ScrapeActionResult` (`type` and a
+  `ScrapeActionStatus`: `ok`, `failed`, `skipped` or `not_run`). also on `getScrapeResult` and `waitForScrape`.
+- **`actions_incomplete`** in `ScrapeWarningCode`: at least one action failed or never ran. the page still comes
+  back, as the actions left it.
+
+### changed
+
+- **`cleanup` now shapes every output**, `raw_html` and `metadata` included, and runs before the actions. doc
+  comments only. to get the untouched page, turn `ads_and_popups` off and send no `exclude_selectors`.
+- **`raw_html` keeps the page's JSON-LD blocks** (`application/ld+json`), up to 100 KB per page, and shows the page
+  after the actions. doc comments only.
+
+### deprecated
+
+- **`extract.screenshot.actions_before`**: use the top-level `actions`, which takes the same list. sending a
+  non-empty list in both is a `400`. the field will be removed on 2027-02-01. its type is now `ScrapeAction[]`.
+- **`ScreenshotWaitAction`, `ScreenshotScrollAction` and `ScreenshotBeforeAction`**: aliases of `ScrapeWaitAction`,
+  `ScrapeScrollAction` and `ScrapeAction`.
+
 ## 1.6.0 (2026-11-20)
 
 ### added
