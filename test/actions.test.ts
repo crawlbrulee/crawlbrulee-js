@@ -1,4 +1,4 @@
-import { describe, expect, expectTypeOf, it } from 'vitest'
+import { describe, expect, expectTypeOf, it, vi } from 'vitest'
 
 import type {
   ScrapeAction,
@@ -10,6 +10,7 @@ import type {
   ScrapeWarningCode,
   ScreenshotBeforeAction,
   ScreenshotRequest,
+  ScreenshotScrollAction,
 } from '../src/index.js'
 import { buildClient, createFetchQueue, jsonResponse, lastCallOf } from './helpers.js'
 
@@ -93,12 +94,19 @@ describe('actions — request', () => {
     const f: ScrapeAction = { type: 'click' }
     // @ts-expect-error type needs text
     const g: ScrapeAction = { type: 'type', selector: 'input' }
-    expect([a, b, c, d, e, f, g]).toHaveLength(7)
+    // @ts-expect-error scroll needs pixels or to
+    const h: ScrapeAction = { type: 'scroll', duration_ms: 500 }
+    expect([a, b, c, d, e, f, g, h]).toHaveLength(8)
   })
 
   it('keeps the deprecated screenshot.actions_before on the same list', () => {
     expectTypeOf<ScreenshotRequest['actions_before']>().toEqualTypeOf<ScrapeAction[] | undefined>()
-    expectTypeOf<ScreenshotBeforeAction>().toEqualTypeOf<ScrapeAction>()
+  })
+
+  it('keeps the deprecated action names at their old shapes', () => {
+    expectTypeOf<ScreenshotScrollAction['pixels']>().toEqualTypeOf<number>()
+    expectTypeOf<ScreenshotBeforeAction['type']>().toEqualTypeOf<'wait' | 'scroll'>()
+    expectTypeOf<ScreenshotBeforeAction>().toExtend<ScrapeAction>()
   })
 })
 
@@ -125,6 +133,27 @@ describe('actions — response', () => {
     const page = await client.getScrapeResult('job-act')
 
     expect(page.actions?.map(a => a.status)).toEqual(['skipped', 'ok', 'ok', 'failed', 'not_run'])
+  })
+
+  it('waitForScrape returns the actions report from the finished job', async () => {
+    vi.useFakeTimers()
+    try {
+      const q = createFetchQueue()
+      q.enqueue(
+        jsonResponse({ job_id: 'job-act', status: 'done', created_at: '2026-01-01T00:00:00.000Z' })
+      )
+      q.enqueue(jsonResponse(actionsResult))
+      const client = buildClient(q.fetch)
+
+      const pending = client.waitForScrape('job-act', { intervalMs: 1 })
+      await vi.runAllTimersAsync()
+      const page = await pending
+
+      expect(page.actions).toEqual(actionsResult.actions)
+      expect(page.warnings).toContain('actions_incomplete')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('types the actions report', () => {

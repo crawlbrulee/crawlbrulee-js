@@ -21,17 +21,20 @@ this project follows [Semantic Versioning](https://semver.org). while on `0.x`, 
 
 ### changed
 
-- **`cleanup` now shapes every output**, `raw_html` and `metadata` included, and runs before the actions. doc
-  comments only. to get the untouched page, turn `ads_and_popups` off and send no `exclude_selectors`.
+- **`cleanup` now shapes every output**, `raw_html` and `metadata` included, and runs before the actions. this is a
+  change in the api; the sdk updates its doc comments, with no type changes. to get the page without cleanup, turn
+  `ads_and_popups` off and send no `exclude_selectors`.
 - **`raw_html` keeps the page's JSON-LD blocks** (`application/ld+json`), up to 100 KB per page, and shows the page
-  after the actions. doc comments only.
+  after the actions. also a change in the api, with no type changes.
 
 ### deprecated
 
 - **`extract.screenshot.actions_before`**: use the top-level `actions`, which takes the same list. sending a
   non-empty list in both is a `400`. the field will be removed on 2027-02-01. its type is now `ScrapeAction[]`.
-- **`ScreenshotWaitAction`, `ScreenshotScrollAction` and `ScreenshotBeforeAction`**: aliases of `ScrapeWaitAction`,
-  `ScrapeScrollAction` and `ScrapeAction`.
+- **`ScreenshotWaitAction`, `ScreenshotScrollAction` and `ScreenshotBeforeAction`**: use `ScrapeWaitAction`,
+  `ScrapeScrollAction` and `ScrapeAction`. the old names keep their old shapes (a `wait`, and a scroll by `pixels`),
+  so a list built with them still fits `actions_before`. reading `actions_before` back into a
+  `ScreenshotBeforeAction[]` no longer compiles, since the field now holds every action type: use `ScrapeAction[]`.
 
 ## 1.6.0 (2026-11-20)
 

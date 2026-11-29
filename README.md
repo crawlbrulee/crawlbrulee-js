@@ -176,7 +176,7 @@ notes:
 - **`extract.images`**: urls preserve their query string and resolve document-relative `src`s against the full page url
   (browser parity) — the same rules as `links`. every extract field is documented under
   [extraction](https://crawlbrulee.com/docs/scrape/extraction).
-- **`warnings`**: when we complete a scrape but something is worth flagging, the codes land on `page.warnings`, in three
+- **`warnings`**: when we complete a scrape but something is worth flagging, the codes land on `page.warnings`, in four
   groups. capped output: `screenshot_truncated` (a long page exceeded the scrolling-screenshot height cap),
   `links_truncated` (more than 30 000 links), `inline_images_truncated` (more than 10 000 inline images),
   `raw_html_truncated` (more than 10 000 000 characters of body html), `elements_truncated` (an `elements` value
@@ -185,9 +185,10 @@ notes:
   `inline_images_unavailable`, `metadata_unavailable`, `screenshot_unavailable` (a screenshot was asked for, but the
   page came back without one) and `pdf_unavailable` (the same for a pdf, see [pdf](#pdf)). the field comes back
   omitted or empty while the rest of the scrape succeeds, which is
-  how you tell "the page had none" from "we couldn't read them". and two request notices: `custom_user_agent` means the request set its own
-  `User-Agent` header, which can lower the success rate (see [headers and cookies](#headers-and-cookies)), and
-  `actions_incomplete` means at least one action failed or never ran (see [actions](#actions)). they're stable, so you can switch on them — the union
+  how you tell "the page had none" from "we couldn't read them". a request notice: `custom_user_agent` means the request set its own
+  `User-Agent` header, which can lower the success rate (see [headers and cookies](#headers-and-cookies)). and one
+  about actions: `actions_incomplete` means at least one action failed or never ran (see [actions](#actions)). all
+  the codes are stable, so you can switch on them — the union
   is exported as `ScrapeWarningCode`. `metadata_truncated` is retired and no longer sent; only results stored before
   that change can carry it. warnings are stored with the result, so cache hits and async result fetches report them
   too, filtered to the outputs you asked for.
@@ -224,9 +225,9 @@ page.warnings // ['actions_incomplete'] when an action failed or never ran
 - up to 12 actions, and 60 s for the whole list, waits, scroll durations and typing included.
 - a list with an action that does something runs in a browser, so it is billed as a browser scrape, and it never reads
   from or writes to the cache. the actions themselves cost no extra credits.
-- the actions run after `cleanup`, so ads, popups and cookie banners are already gone. a popup that opens later can
-  still be in the way of a click: click its close button first. an element you remove with
-  `cleanup.exclude_selectors` can't be clicked.
+- the actions run after `cleanup`, so with `ads_and_popups` on (the default), ads, popups and cookie banners are
+  already gone. a popup that opens later can still be in the way of a click: click its close button first. an
+  element you remove with `cleanup.exclude_selectors` can't be clicked.
 - an action that fails stops the list. the page still comes back as it is then, billed as usual, with the
   `actions_incomplete` warning, and `page.actions` reports `ok`, `failed`, `skipped` or `not_run` for each action.
   mark an action `optional: true` to go on past it.

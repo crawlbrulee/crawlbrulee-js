@@ -258,11 +258,17 @@ export type ScrapeActionType = ScrapeAction['type']
 /** @deprecated Use {@link ScrapeWaitAction}. */
 export type ScreenshotWaitAction = ScrapeWaitAction
 
-/** @deprecated Use {@link ScrapeScrollAction}. */
-export type ScreenshotScrollAction = ScrapeScrollAction
+/**
+ * @deprecated Use {@link ScrapeScrollAction}. Kept at its old shape: a scroll
+ * by `pixels`.
+ */
+export type ScreenshotScrollAction = ScrapeScrollByAction
 
-/** @deprecated Use {@link ScrapeAction}. */
-export type ScreenshotBeforeAction = ScrapeAction
+/**
+ * @deprecated Use {@link ScrapeAction}. Kept at its old shape: a `wait` or a
+ * scroll by `pixels`. `actions_before` itself takes every {@link ScrapeAction}.
+ */
+export type ScreenshotBeforeAction = ScrapeWaitAction | ScrapeScrollByAction
 
 /**
  * Action performed after the screenshot is taken. Currently only `slice` is

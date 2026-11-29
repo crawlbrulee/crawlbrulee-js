@@ -148,8 +148,9 @@ export interface ScrapeExtract {
    * except the JSON-LD blocks (`<script type="application/ld+json">`), which
    * are kept up to 100 KB per page. Capped at 10 000 000 characters per page;
    * past that the HTML is truncated at a tag boundary and a
-   * `raw_html_truncated` warning is returned. For the untouched page, turn
-   * cleanup off (see {@link ScrapeCleanup}).
+   * `raw_html_truncated` warning is returned. For the page without cleanup,
+   * set `cleanup.ads_and_popups` to `false` and send no
+   * `cleanup.exclude_selectors` (see {@link ScrapeCleanup}).
    */
   raw_html?: boolean
   /**
@@ -261,8 +262,8 @@ export interface PdfRequest {
  *
  * Applies to every output on every engine: `markdown`, `cleaned_html`,
  * `raw_html`, `metadata`, `links`, `images`, `elements`, the screenshot and
- * the PDF. To get the untouched page, set `ads_and_popups` to `false` and send
- * no `exclude_selectors`.
+ * the PDF. To get the page without cleanup, set `ads_and_popups` to `false`
+ * and send no `exclude_selectors`.
  */
 export interface ScrapeCleanup {
   /**
@@ -289,10 +290,10 @@ export interface ScrapeCleanup {
  * A cached result has to match the url, the screenshot setup (type, viewport,
  * device mode, color scheme), the PDF settings, `cleanup.ads_and_popups`,
  * `cleanup.exclude_selectors` and `location.locale`, and `require_js: true`
- * only matches browser-rendered results. A request with `actions` that do
- * something, or with `headers` or `cookies`, never reads from or writes to
- * the cache. An empty list, a `wait` of 0 or a `scroll` of 0 pixels does not
- * count.
+ * only matches browser-rendered results. A request with `actions` (or the
+ * deprecated `extract.screenshot.actions_before`) that do something, or with
+ * `headers` or `cookies`, never reads from or writes to the cache. An empty
+ * list, a `wait` of 0 or a `scroll` of 0 pixels does not count.
  */
 export interface ScrapeCache {
   /**
