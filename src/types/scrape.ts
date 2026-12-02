@@ -1,4 +1,11 @@
-import type { ProxyTier, ResponseMeta, ScreenshotRequest, ScreenshotType } from './common.js'
+import type {
+  ProxyTier,
+  ResponseMeta,
+  ScrapeAction,
+  ScrapeActionType,
+  ScreenshotRequest,
+  ScreenshotType,
+} from './common.js'
 
 /**
  * What an `extract.elements` spec reads from each match: its `text` (the
@@ -136,9 +143,14 @@ export interface ScrapeExtract {
   /** Extract the page as clean Markdown. Default `true`. */
   markdown?: boolean
   /**
-   * Return the raw, unprocessed HTML. Default `false`. Capped at 10 000 000
-   * characters per page; past that the HTML is truncated at a tag boundary and
-   * a `raw_html_truncated` warning is returned.
+   * Return the page HTML with its classes and attributes, after `cleanup` and
+   * after any `actions`. Default `false`. Scripts and styles are removed,
+   * except the JSON-LD blocks (`<script type="application/ld+json">`), which
+   * are kept up to 100 KB per page. Capped at 10 000 000 characters per page;
+   * past that the HTML is truncated at a tag boundary and a
+   * `raw_html_truncated` warning is returned. For the page without cleanup,
+   * set `cleanup.ads_and_popups` to `false` and send no
+   * `cleanup.exclude_selectors` (see {@link ScrapeCleanup}).
    */
   raw_html?: boolean
   /**
@@ -243,22 +255,29 @@ export interface PdfRequest {
 }
 
 /**
- * What is removed from the page before any output is built.
+ * What is removed from the page, once, when it has loaded: before any output
+ * is built and before the `actions` run. A page a click loads is cleaned when
+ * it loads. Something the page adds later, such as a popup that opens after a
+ * delay, is not removed.
  *
- * Applies to `markdown`, `cleaned_html`, `links`, `images` and `elements` on
- * every engine, and to the screenshot. It never applies to `raw_html` — that is always the
- * page as it arrived, before anything was removed.
+ * Applies to every output on every engine: `markdown`, `cleaned_html`,
+ * `raw_html`, `metadata`, `links`, `images`, `elements`, the screenshot and
+ * the PDF. To get the page without cleanup, set `ads_and_popups` to `false`
+ * and send no `exclude_selectors`.
  */
 export interface ScrapeCleanup {
   /**
    * Remove ads, cookie banners, consent dialogs and chat widgets. Defaults to
-   * `true` server-side. Set it to `false` to capture the page as-is, or to get
+   * `true` server-side. Set it to `false` to get the page as-is, or to get
    * past a site that refuses to serve content to an ad-blocking client.
    */
   ads_and_popups?: boolean
   /**
    * CSS selectors whose elements are removed before anything is captured. Use
-   * it for a banner or widget `ads_and_popups` does not recognise.
+   * it for a banner or widget `ads_and_popups` does not recognise. Standard
+   * CSS only: a selector browsers do not support, such as `:contains()`,
+   * removes nothing. An element removed here can't be used by an action
+   * later: a `click` on it fails.
    *
    * At most 100 selectors, each at most 500 characters. A cached result is
    * only reused for a request that removes the same selectors.
@@ -271,9 +290,10 @@ export interface ScrapeCleanup {
  * A cached result has to match the url, the screenshot setup (type, viewport,
  * device mode, color scheme), the PDF settings, `cleanup.ads_and_popups`,
  * `cleanup.exclude_selectors` and `location.locale`, and `require_js: true`
- * only matches browser-rendered results. A non-zero `actions_before` wait or
- * scroll disables caching for that request. A request with `headers` or
- * `cookies` never reads from or writes to the cache.
+ * only matches browser-rendered results. A request with `actions` (or the
+ * deprecated `extract.screenshot.actions_before`) that do something, or with
+ * `headers` or `cookies`, never reads from or writes to the cache. An empty
+ * list, a `wait` of 0 or a `scroll` of 0 pixels does not count.
  */
 export interface ScrapeCache {
   /**
@@ -328,13 +348,40 @@ export interface ScrapeRequest {
    */
   require_js?: boolean
   /**
-   * What is removed from the page before any output is built. Shapes
-   * `markdown`, `cleaned_html`, `links`, `images`, `elements` and the screenshot.
-   *
-   * Never applies to `raw_html`, which is always the page before anything was
-   * removed.
+   * What is removed from the page when it has loaded, before any output is
+   * built and before the `actions` run. Shapes every output, `raw_html`,
+   * `metadata`, the screenshot and the PDF included. See {@link ScrapeCleanup}.
    */
   cleanup?: ScrapeCleanup
+  /**
+   * Things to do on the page, in order, before it is read: `wait`, `scroll`,
+   * `wait_for` (an element), `hover`, `click`, `type` (text into a field) and
+   * `select` (an option of a dropdown). To fill in and send a form, such as a
+   * search box, `type` into the field, then `click` its button. Every output,
+   * the screenshot and the PDF included, shows the page as the actions left it.
+   *
+   * - Up to 12 actions, and 60 s for the whole list, waits, scroll durations
+   *   and typing included.
+   * - A list with an action that does something runs in a browser, so it is
+   *   billed as a browser scrape, and never reads from or writes to the cache.
+   *   The actions themselves cost no extra credits.
+   * - The actions run after `cleanup`. A popup that opens later can still be in
+   *   the way of a click, so click its close button first.
+   * - An action that fails stops the list: the page still comes back as it is
+   *   then, billed as usual, with the `actions_incomplete` warning. Mark an
+   *   action `optional` to go on past it. The response reports each action in
+   *   {@link ScrapeResponse.actions}.
+   * - A click (or a `type` or `select` whose page sends the form) that loads a
+   *   new page is followed: the response is that page, and the rest of the list
+   *   runs there. A click that opens a new tab is ignored.
+   * - If a try fails and we try again, the actions run again from the start,
+   *   so don't use them for anything that must happen only once, such as an
+   *   order.
+   * - A request that `type`s has a lower rate limit of its own.
+   *
+   * See https://crawlbrulee.com/docs/scrape/actions.
+   */
+  actions?: ScrapeAction[]
   /**
    * Proxy tier. Defaults to `auto`: we start with the lightest way to get the
    * page and step up our effort on our own when a site needs more (a stronger
@@ -576,6 +623,9 @@ export interface ScrapeMetadata {
  *
  * - `custom_user_agent`: the request set its own `User-Agent` header; this
  *   can lower the success rate.
+ * - `actions_incomplete`: at least one action in `actions` failed or never
+ *   ran. {@link ScrapeResponse.actions} says which, and the page is the one
+ *   the actions left.
  *
  * The page body has no such code: if it can't be extracted the scrape fails
  * outright rather than returning a hollow `200`, and isn't billed.
@@ -598,6 +648,27 @@ export type ScrapeWarningCode =
   | 'screenshot_unavailable'
   | 'pdf_unavailable'
   | 'custom_user_agent'
+  | 'actions_incomplete'
+
+/**
+ * What happened to one action:
+ *
+ * - `ok`: it was done.
+ * - `failed`: it could not be done, for example its element was not found or
+ *   was covered by something else, or the page a click loaded failed to load.
+ * - `skipped`: it could not be done, but it was `optional`, so the list went
+ *   on. A `hover` is always skipped on a mobile device, which has no mouse.
+ * - `not_run`: the list never got to it.
+ */
+export type ScrapeActionStatus = 'ok' | 'failed' | 'skipped' | 'not_run'
+
+/** One entry of {@link ScrapeResponse.actions}. */
+export interface ScrapeActionResult {
+  /** The action type, as sent. */
+  type: ScrapeActionType
+  /** What happened to it. */
+  status: ScrapeActionStatus
+}
 
 /**
  * Successful response from `POST /api/scrape` and `GET /api/scrape/result/:jobId`.
@@ -644,8 +715,11 @@ export interface ScrapeResponse {
   /** Cleaned HTML of the main page content (when `extract.cleaned_html`). */
   cleaned_html?: string
   /**
-   * Raw, unprocessed HTML (when `extract.raw_html`). Truncated at a tag
-   * boundary past 10 000 000 characters, with a `raw_html_truncated` warning.
+   * The page HTML with its classes and attributes, after `cleanup` and after
+   * any `actions` (when `extract.raw_html`). Scripts and styles are removed,
+   * except the JSON-LD blocks (`<script type="application/ld+json">`), kept
+   * up to 100 KB per page. Truncated at a tag boundary past 10 000 000
+   * characters, with a `raw_html_truncated` warning.
    */
   raw_html?: string
   /** Inline images discovered on the page (when `extract.images`). */
@@ -696,8 +770,17 @@ export interface ScrapeResponse {
   /** Extracted page metadata (when `extract.metadata`, on by default). */
   metadata?: ScrapeMetadata
   /**
+   * What happened to each action the request sent, in the same order. Present
+   * only when the request sent actions. When any action is `failed` or
+   * `not_run`, `warnings` has `actions_incomplete`. When the page could not be
+   * loaded in a browser and was fetched without one, every action that acts on
+   * the page is `not_run`.
+   */
+  actions?: ScrapeActionResult[]
+  /**
    * Non-error notices about the scrape: an output was capped (`*_truncated`,
-   * `pdf_single_page_overflow`) or could not be extracted (`*_unavailable`);
+   * `pdf_single_page_overflow`), could not be extracted (`*_unavailable`), or
+   * not every action ran (`actions_incomplete`);
    * see {@link ScrapeWarningCode}
    * for what each one means. The codes are stable and safe to switch on, but
    * the array stays widened to `string` so a newly introduced code doesn't
