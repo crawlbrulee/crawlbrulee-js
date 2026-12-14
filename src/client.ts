@@ -390,11 +390,13 @@ function sleep(ms: number, signal: AbortSignal | undefined): Promise<void> {
  */
 function jobFailed(
   jobId: string,
-  error: string | undefined,
-  errorMsg: string | undefined
+  error: string | null | undefined,
+  errorMsg: string | null | undefined
 ): JobFailedError {
-  if (errorMsg !== undefined) {
-    return new JobFailedError(errorMsg, { status: 0, failureType: error })
+  // The api sends the failure type in `error` and the text in `error_msg`. An older api sent
+  // only the text, in `error`: then that text is the message and there is no type.
+  if (typeof errorMsg === 'string') {
+    return new JobFailedError(errorMsg, { status: 0, failureType: error ?? undefined })
   }
   return new JobFailedError(error ?? `Async scrape job ${jobId} failed.`, { status: 0 })
 }

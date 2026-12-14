@@ -111,6 +111,25 @@ describe('a failed async job says why', () => {
     })
   }
 
+  it('never uses a null error_msg as the message', async () => {
+    const q = createFetchQueue()
+    q.enqueue(
+      jsonResponse({
+        job_id: 'job-fail',
+        status: 'failed',
+        created_at: '2026-01-01T00:00:00.000Z',
+        error: 'scrape_failed',
+        error_msg: null,
+      })
+    )
+    const client = buildClient(q.fetch)
+
+    const err = await client.waitForScrape('job-fail', { intervalMs: 1 }).catch((e: unknown) => e)
+
+    expect(err).toBeInstanceOf(JobFailedError)
+    expect((err as JobFailedError).message).toBe('scrape_failed')
+  })
+
   it('getScrapeResult reads the failure type from a 400 job_failed', async () => {
     const q = createFetchQueue()
     q.enqueue(
