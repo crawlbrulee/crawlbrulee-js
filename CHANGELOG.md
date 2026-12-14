@@ -6,6 +6,8 @@ this project follows [Semantic Versioning](https://semver.org). while on `0.x`, 
 
 ## unreleased
 
+## 1.8.0 (2026-12-14)
+
 ### added
 
 - **`priority`** on `scrape` and `map`: `'normal'` (the default) or `'high'`. when no concurrency slot is free, for
