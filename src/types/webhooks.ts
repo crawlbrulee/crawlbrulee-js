@@ -33,7 +33,7 @@
  * ```
  */
 
-import type { ResponseMeta } from './common.js'
+import type { AsyncJobErrorType, ResponseMeta } from './common.js'
 
 /** Terminal status carried by a {@link ScrapeCompleteWebhook}. */
 export type ScrapeWebhookStatus = 'success' | 'failed' | 'cancelled'
@@ -57,8 +57,13 @@ export interface ScrapeCompleteWebhookData {
   page_status_code?: number
   /** ISO-8601 UTC timestamp when the job reached its terminal state. */
   completed_at: string
-  /** Failure message — present only when `status === 'failed'`. */
-  error?: string
+  /**
+   * Why the job failed, present only when `status === 'failed'`: `'queue_timeout'`,
+   * `'insufficient_credits'` or `'scrape_failed'`. See {@link AsyncJobErrorType}.
+   */
+  error?: AsyncJobErrorType
+  /** What went wrong and what you can do, in words. Present only when `status === 'failed'`. */
+  error_msg?: string
   /**
    * Correlation data echoed back from the original scrape request's
    * `webhook.metadata`, if any.

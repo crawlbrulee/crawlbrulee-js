@@ -252,7 +252,7 @@ describe('Crawlbrulee.fetchScrapeResultFromWebhook', () => {
     await expect(
       client.fetchScrapeResultFromWebhook(webhook({ status: 'failed', error: 'antibot blocked' }))
     ).rejects.toMatchObject({
-      name: 'CrawlbruleeError',
+      name: 'JobFailedError',
       errorName: 'job_failed',
       message: 'antibot blocked',
     })

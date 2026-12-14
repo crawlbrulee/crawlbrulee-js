@@ -1,5 +1,5 @@
 import { ENV_API_KEY } from './config.js'
-import { CrawlbruleeError } from './errors.js'
+import { CrawlbruleeError, JobFailedError } from './errors.js'
 import { HttpClient, type RequestOptions } from './http.js'
 import type {
   AsyncJobStatusResponse,
@@ -186,8 +186,8 @@ export class Crawlbrulee {
    * Behavior by `data.status`:
    * - `success` — delegates to {@link Crawlbrulee.getScrapeResult} for the
    *   webhook's `job_id` and returns the parsed result.
-   * - `failed` — throws a {@link CrawlbruleeError} carrying `data.error`
-   *   (`errorName: 'job_failed'`); there is no result to fetch.
+   * - `failed` — throws a {@link JobFailedError} with `data.error_msg` as its message
+   *   and `data.error` as its `failureType`; there is no result to fetch.
    * - `cancelled` — throws a {@link CrawlbruleeError}
    *   (`errorName: 'client_closed_request'`).
    *
@@ -206,17 +206,14 @@ export class Crawlbrulee {
       )
     }
 
-    const { job_id: jobId, status, error } = webhook.data
+    const { job_id: jobId, status, error, error_msg: errorMsg } = webhook.data
 
     switch (status) {
       case 'success':
         return this.getScrapeResult(jobId, options)
 
       case 'failed':
-        throw new CrawlbruleeError(error ?? `Async scrape job ${jobId} failed.`, {
-          status: 0,
-          errorName: 'job_failed',
-        })
+        throw jobFailed(jobId, error, errorMsg)
 
       case 'cancelled':
         throw new CrawlbruleeError(`Async scrape job ${jobId} was cancelled.`, {
@@ -237,7 +234,8 @@ export class Crawlbrulee {
    * the scrape result.
    *
    * Throws a {@link CrawlbruleeError} when:
-   * - the job ends in `failed` (`errorName: 'job_failed'`),
+   * - the job ends in `failed` (a {@link JobFailedError}, with the failure type in
+   *   `failureType`),
    * - the server reports an unexpected status (`errorName: 'job_failed'`),
    * - the overall wait exceeds `timeoutMs` (`errorName: 'request_timeout'`),
    * - the caller's `signal` aborts (`errorName: 'client_closed_request'`).
@@ -264,10 +262,7 @@ export class Crawlbrulee {
           return this.getScrapeResult(jobId, { signal: options.signal })
 
         case 'failed':
-          throw new CrawlbruleeError(status.error ?? `Async scrape job ${jobId} failed.`, {
-            status: 0,
-            errorName: 'job_failed',
-          })
+          throw jobFailed(jobId, status.error, status.error_msg)
 
         case 'pending':
         case 'running':
@@ -386,4 +381,20 @@ function sleep(ms: number, signal: AbortSignal | undefined): Promise<void> {
       signal.addEventListener('abort', onAbort, { once: true })
     }
   })
+}
+
+/**
+ * The error for a job that ended `failed`, from its status or its webhook. The api sends the
+ * failure type in `error` and the text in `error_msg`. An older api sent only the text, in
+ * `error`: then that text is the message and there is no failure type.
+ */
+function jobFailed(
+  jobId: string,
+  error: string | undefined,
+  errorMsg: string | undefined
+): JobFailedError {
+  if (errorMsg !== undefined) {
+    return new JobFailedError(errorMsg, { status: 0, failureType: error })
+  }
+  return new JobFailedError(error ?? `Async scrape job ${jobId} failed.`, { status: 0 })
 }

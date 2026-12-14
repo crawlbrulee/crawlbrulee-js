@@ -4,6 +4,31 @@ all notable changes to `@crawlbrulee/sdk` are documented here.
 
 this project follows [Semantic Versioning](https://semver.org). while on `0.x`, minor versions may include breaking changes.
 
+## unreleased
+
+### added
+
+- **`priority`** on `scrape` and `map`: `'normal'` (the default) or `'high'`. when no concurrency slot is free, for
+  example when you run async jobs at your account's maximum concurrency, `'normal'` fails at once with
+  `UsageAllocationError` (`reason: 'concurrency_limit'`) and `'high'` waits up to 30 seconds for a free slot, ahead of
+  your waiting async jobs. same price. new type `RequestPriority`. `scrapeAsync` doesn't take it.
+- **why an async job failed.** `AsyncJobStatusResponse.error` and the `scrape.complete` webhook's `data.error` are now
+  the failure type, `'queue_timeout'`, `'insufficient_credits'` or `'scrape_failed'` (new type `AsyncJobErrorType`;
+  treat a value you don't know as `'scrape_failed'`), and the new `error_msg` says what went wrong and what to do.
+- **`JobFailedError`**, thrown by `waitForScrape`, `getScrapeResult` and `fetchScrapeResultFromWebhook` when a job ended
+  `failed`. `failureType` holds the failure type and `message` the job's `error_msg`. it extends `CrawlbruleeError` and
+  keeps `errorName: 'job_failed'`.
+- **`QueueFullError`** (`429`, `queue_full`) on `scrapeAsync`, when your account already has as many jobs waiting to
+  start as it may hold. `maxWaitingJobs` gives the limit. it is not a `RateLimitError`: wait for jobs to start, then
+  submit again. new detail types `JobFailedErrorDetails` and `QueueFullErrorDetails`.
+
+### changed
+
+- a failed job's error is now named `JobFailedError` instead of `CrawlbruleeError` (`err.name`). `instanceof
+CrawlbruleeError` and `errorName: 'job_failed'` still hold.
+- **for code that shows `error` to a person:** `error` on a failed job's status is now a short type such as
+  `scrape_failed`; the sentence is in `error_msg`. show `error_msg`, branch on `error`.
+
 ## 1.7.0 (2026-12-05)
 
 ### added

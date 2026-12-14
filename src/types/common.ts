@@ -355,6 +355,7 @@ export type ApiErrorName =
   | 'page_too_large'
   | 'target_unreachable'
   | 'zero_data_retention_not_enabled'
+  | 'queue_full'
 
 /** Reason a usage allocation was denied (when `error_name = usage_allocation_error`). */
 export type UsageAllocationReason =
@@ -393,8 +394,49 @@ export interface RateLimitErrorDetails {
   limited_by?: string
 }
 
+/** Discriminated detail for `error_name = job_failed`: why the async job failed. */
+export interface JobFailedErrorDetails {
+  error_name: 'job_failed'
+  /** The failure type, the same value as `error` on the job's status. See {@link AsyncJobErrorType}. */
+  error: AsyncJobErrorType
+}
+
+/** Discriminated detail for `error_name = queue_full`. */
+export interface QueueFullErrorDetails {
+  error_name: 'queue_full'
+  /** How many async jobs your account may have waiting to start. */
+  max_waiting_jobs: number
+}
+
 /** Union of all known `details` payloads on an `ApiErrorResponse`. */
-export type ApiErrorDetails = UsageAllocationErrorDetails | RateLimitErrorDetails
+export type ApiErrorDetails =
+  | UsageAllocationErrorDetails
+  | RateLimitErrorDetails
+  | JobFailedErrorDetails
+  | QueueFullErrorDetails
+
+/**
+ * `'normal'` or `'high'`, on {@link ScrapeRequest} and {@link MapRequest}. See their
+ * `priority` field.
+ */
+export type RequestPriority = 'normal' | 'high'
+
+/**
+ * Why an async job failed:
+ *
+ * - `'queue_timeout'`: the job waited too long to start, so it was not run. Not billed.
+ *   Submit it again when fewer of your jobs are waiting.
+ * - `'insufficient_credits'`: your account did not have enough credits left when the job
+ *   was about to start, so it was not run. Not billed.
+ * - `'scrape_failed'`: any other failure.
+ *
+ * More values may come later: treat one you don't know as `'scrape_failed'`.
+ */
+export type AsyncJobErrorType =
+  | 'queue_timeout'
+  | 'insufficient_credits'
+  | 'scrape_failed'
+  | (string & {})
 
 /** Standard JSON error shape returned for any non-2xx response. */
 export interface ApiErrorResponse {

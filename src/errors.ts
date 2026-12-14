@@ -2,6 +2,9 @@ import type {
   ApiErrorDetails,
   ApiErrorName,
   ApiErrorResponse,
+  AsyncJobErrorType,
+  JobFailedErrorDetails,
+  QueueFullErrorDetails,
   RateLimitErrorDetails,
   UsageAllocationErrorDetails,
 } from './types/common.js'
@@ -195,6 +198,66 @@ export class RateLimitError extends CrawlbruleeError {
 }
 
 /**
+ * Raised when an async submit is refused because your account already has as many jobs
+ * waiting to start as it may hold (HTTP 429, `queue_full`). Nothing was created or billed.
+ *
+ * Not a {@link RateLimitError}: it has no `retryAfterMs`, and retrying at once will not
+ * help. Wait for some of your jobs to start (poll their status, or wait for their webhooks),
+ * then submit again. The limit grows with your plan's concurrency.
+ */
+export class QueueFullError extends CrawlbruleeError {
+  override readonly errorName: 'queue_full'
+  /** How many async jobs your account may have waiting to start, when the api sent it. */
+  readonly maxWaitingJobs?: number
+
+  constructor(
+    message: string,
+    options: { status: number; details?: QueueFullErrorDetails; response?: ApiErrorResponse }
+  ) {
+    super(message, { ...options, errorName: 'queue_full' })
+    this.name = 'QueueFullError'
+    this.errorName = 'queue_full'
+    this.maxWaitingJobs = options.details?.max_waiting_jobs
+  }
+}
+
+/**
+ * Raised when an async job ended `failed`: by {@link Crawlbrulee.getScrapeResult} (HTTP 400
+ * `job_failed`), and by {@link Crawlbrulee.waitForScrape} and
+ * {@link Crawlbrulee.fetchScrapeResultFromWebhook} (`status` 0). The `message` says what went
+ * wrong and what to do.
+ */
+export class JobFailedError extends CrawlbruleeError {
+  override readonly errorName: 'job_failed'
+  /**
+   * Why the job failed: `'queue_timeout'`, `'insufficient_credits'` or `'scrape_failed'`
+   * (see {@link AsyncJobErrorType}). Unset when the api did not say, for example an older
+   * api version.
+   */
+  readonly failureType?: AsyncJobErrorType
+
+  constructor(
+    message: string,
+    options: {
+      status: number
+      failureType?: AsyncJobErrorType
+      details?: JobFailedErrorDetails
+      response?: ApiErrorResponse
+    }
+  ) {
+    super(message, {
+      status: options.status,
+      errorName: 'job_failed',
+      details: options.details,
+      response: options.response,
+    })
+    this.name = 'JobFailedError'
+    this.errorName = 'job_failed'
+    this.failureType = options.failureType ?? options.details?.error
+  }
+}
+
+/**
  * Raised when the API rejects a request because the org's plan limits would
  * be exceeded (credit limit, concurrency cap, overage hard cap, etc.).
  *
@@ -321,6 +384,20 @@ export function createApiError(body: ApiErrorResponse, status: number): Crawlbru
       return new RateLimitError(message, {
         status,
         details: details?.error_name === 'too_many_requests' ? details : undefined,
+        response,
+      })
+
+    case 'queue_full':
+      return new QueueFullError(message, {
+        status,
+        details: details?.error_name === 'queue_full' ? details : undefined,
+        response,
+      })
+
+    case 'job_failed':
+      return new JobFailedError(message, {
+        status,
+        details: details?.error_name === 'job_failed' ? details : undefined,
         response,
       })
 

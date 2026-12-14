@@ -1,4 +1,4 @@
-import type { ProxyTier, ResolvedProxyTier } from './common.js'
+import type { ProxyTier, RequestPriority, ResolvedProxyTier } from './common.js'
 
 /** Filter which link types appear in the map result. */
 export interface MapTypes {
@@ -149,6 +149,16 @@ export interface MapRequest {
    * See https://crawlbrulee.com/docs/zero-data-retention.
    */
   zero_data_retention?: boolean
+  /**
+   * What to do when every concurrency slot of your plan is in use, for example when you run
+   * async jobs at your account's maximum concurrency. `'normal'` (the default) fails at once
+   * with a 429 {@link UsageAllocationError} (`reason: 'concurrency_limit'`). `'high'` waits up
+   * to 30 seconds for a free slot, ahead of your waiting async jobs, instead of failing at
+   * once; if none frees up in that time, it fails the same way. Same price. A `'high'` call
+   * can take up to 30 seconds longer, so give a `timeoutMs` you set that much more room.
+   * See https://crawlbrulee.com/docs/rate-limits#priority.
+   */
+  priority?: RequestPriority
 }
 
 /**

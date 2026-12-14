@@ -1,5 +1,6 @@
 import type {
   ProxyTier,
+  RequestPriority,
   ResponseMeta,
   ScrapeAction,
   ScrapeActionType,
@@ -430,6 +431,16 @@ export interface ScrapeRequest {
    * to the cache. See https://crawlbrulee.com/docs/scrape/custom-headers-and-cookies.
    */
   cookies?: ScrapeCookie[]
+  /**
+   * What to do when every concurrency slot of your plan is in use, for example when you run
+   * async jobs at your account's maximum concurrency. `'normal'` (the default) fails at once
+   * with a 429 {@link UsageAllocationError} (`reason: 'concurrency_limit'`). `'high'` waits up
+   * to 30 seconds for a free slot, ahead of your waiting async jobs, instead of failing at
+   * once; if none frees up in that time, it fails the same way. Same price. A `'high'` call
+   * can take up to 30 seconds longer, so give a `timeoutMs` you set that much more room.
+   * See https://crawlbrulee.com/docs/rate-limits#priority.
+   */
+  priority?: RequestPriority
 }
 
 /**
@@ -462,8 +473,9 @@ export interface AsyncScrapeWebhook {
  * Request body for `POST /api/scrape/async`: a {@link ScrapeRequest} plus an
  * optional per-job completion {@link AsyncScrapeWebhook}. The `webhook` field
  * is async-only and is not accepted by the synchronous `scrape()` endpoint.
+ * It has no `priority`: the api refuses it on async jobs, which wait their turn.
  */
-export interface AsyncScrapeRequest extends ScrapeRequest {
+export interface AsyncScrapeRequest extends Omit<ScrapeRequest, 'priority'> {
   /** Optional completion webhook delivered when this job finishes. */
   webhook?: AsyncScrapeWebhook
 }

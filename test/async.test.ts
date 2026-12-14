@@ -244,7 +244,7 @@ describe('Crawlbrulee.waitForScrape', () => {
     const client = buildClient(q.fetch)
 
     await expect(client.waitForScrape('job-fail', { intervalMs: 1 })).rejects.toMatchObject({
-      name: 'CrawlbruleeError',
+      name: 'JobFailedError',
       errorName: 'job_failed',
       message: 'boom',
     })

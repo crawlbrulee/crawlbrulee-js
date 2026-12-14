@@ -359,6 +359,19 @@ raises `ValidationError` (`400`) with a message that names it. your own `User-Ag
 adds the `custom_user_agent` warning. on a plain `http://` url, headers and cookies travel unencrypted. limits and
 rules: see [headers and cookies](https://crawlbrulee.com/docs/scrape/custom-headers-and-cookies).
 
+#### priority
+
+pass `priority: 'high'` on `scrape` or `map` when no concurrency slot may be free, for example when you run async jobs
+at your account's maximum concurrency. the default, `'normal'`, then fails at once with `UsageAllocationError`
+(`429`, `reason: 'concurrency_limit'`). `'high'` waits up to 30 seconds for a free slot, ahead of your waiting async
+jobs, instead. same price. if no slot frees up in 30 seconds, it fails the same way. a `'high'` call can take up to 30
+seconds longer, so give a `timeoutMs` you set that much more room. `scrapeAsync` doesn't take it: a background job
+waits its turn. see [priority](https://crawlbrulee.com/docs/rate-limits#priority).
+
+```ts
+const page = await crawlbrulee.scrape({ url: 'https://example.com', priority: 'high' })
+```
+
 #### `crawlbrulee.scrapeAsync(request, options?)`
 
 submit a scrape job in the background. returns immediately with a `job_id`.
@@ -369,12 +382,26 @@ const { job_id } = await crawlbrulee.scrapeAsync({ url: 'https://example.com' })
 
 pass a `webhook` to be notified on completion instead of polling — see [webhooks](#webhooks).
 
+when your account already has as many jobs waiting to start as it may hold, the call throws `QueueFullError` (`429`,
+`queue_full`, with the limit in `maxWaitingJobs`). nothing was created or billed. wait for some of your jobs to start,
+then submit again: retrying at once won't help.
+
 #### `crawlbrulee.getScrapeStatus(jobId, options?)`
 
 look up the current state of an async job — `pending`, `running`, `done`, or `failed`. the response carries `job_id` and
 `created_at` (snake_case, straight off the wire). once the job is `done`, it also carries usage accounting on
 `response_meta.usage` (`total_credit_cost`, `engine_credit_cost`, `proxy_multiplier`, `screenshot_slicing_credit_cost`,
 `engine` and `proxy`).
+
+when the job is `failed`, `error` says why and `error_msg` says what went wrong and what to do, in words:
+
+| `error`                  | meaning                                                                                                       |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| `'queue_timeout'`        | the job waited too long to start, so it was not run. not billed. submit it again when fewer jobs are waiting. |
+| `'insufficient_credits'` | your account didn't have enough credits left when the job was about to start, so it was not run. not billed.  |
+| `'scrape_failed'`        | any other failure.                                                                                            |
+
+more values may come later: treat one you don't know as `'scrape_failed'`.
 
 #### `crawlbrulee.getScrapeResult(jobId, options?)`
 
@@ -384,7 +411,8 @@ back as a 404 (or any other status) is a completed job — the result carries `p
 a job that asked only for a screenshot, only for a pdf, or for both and nothing else, and got no capture, ends `failed`
 and is not billed. its status says `failed`, and `getScrapeResult()` throws: `ValidationError` (`422`
 `unsupported_screenshot_output` or `unsupported_pdf_output`) when the page's content type can't be captured, or a
-`CrawlbruleeError` with `errorName: 'job_failed'` (`400`) otherwise. a job that got its capture completes as usual.
+`JobFailedError` (`400`, `errorName: 'job_failed'`) otherwise. any failed job's result throws `JobFailedError`, with the
+failure type in `failureType`. a job that got its capture completes as usual.
 
 a job's status and result are available for 24 hours after you submit it. after that, `getScrapeStatus()` and
 `getScrapeResult()` throw `NotFoundError`, the same as for an unknown `jobId`. screenshot links in the result expire at
@@ -403,8 +431,8 @@ const page = await crawlbrulee.waitForScrape(job_id, {
 })
 ```
 
-throws a `CrawlbruleeError` with `errorName: 'job_failed'` if the job ends in `failed`, or `errorName: 'request_timeout'`
-if the wait expires. the job lifecycle itself — states, retention, and when to prefer async over sync — is documented
+throws a `JobFailedError` if the job ends in `failed` (its `message` is the job's `error_msg`, its `failureType` the
+job's `error`), or a `CrawlbruleeError` with `errorName: 'request_timeout'` if the wait expires. the job lifecycle itself — states, retention, and when to prefer async over sync — is documented
 under [async scrape](https://crawlbrulee.com/docs/scrape/async).
 
 ### mapping
@@ -660,21 +688,23 @@ always verify the signature **before** parsing or trusting the body. the `X-Cwbl
 every failure raised by the sdk extends [`CrawlbruleeError`](src/errors.ts). typed subclasses are exported for the most actionable
 cases:
 
-| class                              | when it's raised                                                                                                              |
-| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `AuthenticationError`              | 401 / 403 responses (missing, invalid, or unauthorized api key).                                                              |
-| `AntibotBlockedError`              | 403 `antibot_blocked` — the target site's bot protection blocked us. not a key problem.                                       |
-| `TooManyRedirectsError`            | 422 `too_many_redirects` — the target site redirected in a loop. not a bad request; retrying rarely helps.                    |
-| `PageTooLargeError`                | 422 `page_too_large` — the page's html was too large to process. terminal; do not retry it.                                   |
-| `ZeroDataRetentionNotEnabledError` | 403 `zero_data_retention_not_enabled` — `zero_data_retention` is not enabled for your organization. not billed.               |
-| `TargetUnreachableError`           | 502 `target_unreachable` — we could not reach the target site at all. not billed; retrying later may help.                    |
-| `RateLimitError`                   | 429 responses. exposes `retryAfterMs` and `limitedBy` when the server provided them.                                          |
-| `UsageAllocationError`             | the org's plan limit was hit. exposes `reason` (`credit_limit`, `concurrency_limit`, …) and `usage`.                          |
-| `ValidationError`                  | 4xx caused by a bad request (`invalid_url`, `url_too_long`, `blocked_url`, …).                                                |
-| `NotFoundError`                    | 404 from our api (e.g. an unknown async `jobId`, or one submitted more than 24 hours ago). never the target page — see below. |
-| `ServiceUnavailableError`          | 503 responses (`service_unavailable`). the api is temporarily unavailable — transient, retry it.                              |
-| `TransportError`                   | network failures, aborts, non-json responses, request body read failures.                                                     |
-| `CrawlbruleeError`                 | base class — used for any other api error. always has `status`, `errorName`, `message`.                                       |
+| class                              | when it's raised                                                                                                                                                                                       |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `AuthenticationError`              | 401 / 403 responses (missing, invalid, or unauthorized api key).                                                                                                                                       |
+| `AntibotBlockedError`              | 403 `antibot_blocked` — the target site's bot protection blocked us. not a key problem.                                                                                                                |
+| `TooManyRedirectsError`            | 422 `too_many_redirects` — the target site redirected in a loop. not a bad request; retrying rarely helps.                                                                                             |
+| `PageTooLargeError`                | 422 `page_too_large` — the page's html was too large to process. terminal; do not retry it.                                                                                                            |
+| `ZeroDataRetentionNotEnabledError` | 403 `zero_data_retention_not_enabled` — `zero_data_retention` is not enabled for your organization. not billed.                                                                                        |
+| `TargetUnreachableError`           | 502 `target_unreachable` — we could not reach the target site at all. not billed; retrying later may help.                                                                                             |
+| `RateLimitError`                   | 429 responses. exposes `retryAfterMs` and `limitedBy` when the server provided them.                                                                                                                   |
+| `QueueFullError`                   | 429 `queue_full` on `scrapeAsync`: your account already has as many jobs waiting to start as it may hold. exposes `maxWaitingJobs`. not a `RateLimitError`: wait for jobs to start, then submit again. |
+| `JobFailedError`                   | an async job ended `failed`. exposes `failureType` (`queue_timeout`, `insufficient_credits`, `scrape_failed`).                                                                                         |
+| `UsageAllocationError`             | the org's plan limit was hit. exposes `reason` (`credit_limit`, `concurrency_limit`, …) and `usage`.                                                                                                   |
+| `ValidationError`                  | 4xx caused by a bad request (`invalid_url`, `url_too_long`, `blocked_url`, …).                                                                                                                         |
+| `NotFoundError`                    | 404 from our api (e.g. an unknown async `jobId`, or one submitted more than 24 hours ago). never the target page — see below.                                                                          |
+| `ServiceUnavailableError`          | 503 responses (`service_unavailable`). the api is temporarily unavailable — transient, retry it.                                                                                                       |
+| `TransportError`                   | network failures, aborts, non-json responses, request body read failures.                                                                                                                              |
+| `CrawlbruleeError`                 | base class — used for any other api error. always has `status`, `errorName`, `message`.                                                                                                                |
 
 ```ts
 import { Crawlbrulee, RateLimitError, UsageAllocationError } from '@crawlbrulee/sdk'
