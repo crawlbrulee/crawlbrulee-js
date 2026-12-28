@@ -17,6 +17,9 @@ export default tseslint.config(
         'error',
         { argsIgnorePattern: '^_', varsIgnorePattern: '^_' },
       ],
+      // Code style: braces on every if and loop, and no nested ternaries.
+      curly: ['warn', 'all'],
+      'no-nested-ternary': 'warn',
     },
   }
 )
